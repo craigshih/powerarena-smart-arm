@@ -9,6 +9,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { P, armMount, boltPosition } from './arm-params.js';
 import { createSmartArm, drawArmScreen, ARM_PARTS, PLC_GROUP } from './arm-model.js';
+import { CREW, greeting } from './crew.js';
 import { scenarioById, createRun } from './scenarios.js';
 import { buildEnvironment, addFactoryBackdrop } from './environment.js';
 import { createOperator } from './operator.js';
@@ -40,7 +41,7 @@ const BASE = {
 // 錯誤狀態照最終版情境清單（同主管端模組）；承盤異常不在清單裡
 export const DEMOS = [
   { key: 'greet', label: '打招呼', id: 'normal', t: 1.0, old: '沒有螢幕、沒有語音', look: ['#3ccf6b', 'check', '你好！辛苦了'],
-    use: { title: '打招呼', act: '車輛進站時笑臉＋語音問候' } },
+    use: { title: '打招呼', act: '車輛進站、師傅刷卡上工／休息／下班時笑臉＋語音問候' } },
   { key: 'ready', label: '可鎖附', id: 'normal', t: 2.0, old: '隨時可轉', look: ['#3ccf6b', 'check', '可鎖附'],
     use: { title: '該鎖哪一顆', act: '白框標出下一顆' } },
   { key: 'running', label: '鎖附中', id: 'normal', t: 3.5, old: '鎖附中，不回報扭力', oldRun: true, look: ['#4ea8ff', 'spin', '鎖附中'] },
@@ -479,6 +480,20 @@ export function createProductView(deps) {
     const x = P[k];
     return `<dt>${esc(x.label)}</dt><dd>${esc(x.v)}${x.unit ? ` ${esc(x.unit)}` : ''}${x.status === 'assumed' ? '<span class="chip chip-assumed">假設</span>' : ''}${x.note ? `<small>${esc(x.note)}</small>` : ''}</dd>`;
   }).join('')}</dl>`;
+  // 刷卡問候：選師傅＋上工／休息／下班，手臂螢幕換成笑臉問候並由喇叭念出（示範人物）
+  $('#badge-who').innerHTML = CREW.map((c) => `<option value="${c.id}">${esc(c.name)}（${c.id}）</option>`).join('');
+  $('.badge-row').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-moment]');
+    if (!b) return;
+    unlockAudio();
+    st.demo = 'greet';
+    applyDemo(false);
+    const g = greeting($('#badge-who').value, b.dataset.moment);
+    current = { ...current, state: { ...current.state, alarm: { type: 'GREET', level: 'info', title: g.title, sub: g.sub } } };
+    drawScreens();
+    document.querySelectorAll('.badge-row [data-moment]').forEach((x) => x.classList.toggle('on', x === b));
+    speak(g.say, true);
+  });
   $('#pd-device-notes').addEventListener('change', (e) => $('#pd-device').classList.toggle('notes', e.target.checked));
   $('#pd-device-full').addEventListener('click', () => {
     const el = $('#pd-device');

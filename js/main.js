@@ -12,8 +12,7 @@ import { createOperator } from './operator.js';
 import { createAlertFx } from './alert-fx.js';
 import { createProductView } from './product-view.js';
 import { createStationView } from './station-view.js';
-import { createBadgeView } from './badge-view.js';
-import { who, getOn } from './crew.js';
+import { who } from './crew.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -141,7 +140,6 @@ function pickVoice() {
   if (!('speechSynthesis' in window)) return;
   const vs = speechSynthesis.getVoices();
   voice.zh = vs.find((v) => /zh[-_]TW/i.test(v.lang)) || vs.find((v) => /zh[-_](HK|Hant)/i.test(v.lang)) || vs.find((v) => /^zh/i.test(v.lang)) || null;
-  voice.en = vs.find((v) => /^en[-_]US/i.test(v.lang)) || vs.find((v) => /^en/i.test(v.lang)) || null;
 }
 if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.addEventListener?.('voiceschanged', pickVoice); }
 function unlockAudio() {
@@ -168,7 +166,7 @@ function chime(level) {
     o.stop(t0 + 0.15);
   });
 }
-function speak(text, urgent, opts = {}) {
+function speak(text, urgent) {
   if (voice.muted || !text || !('speechSynthesis' in window)) return;
   const now = performance.now();
   if (text === voice.lastSay && now - voice.lastAt < 1500) return; // 兩側同時觸發的站級提示只播一次
@@ -176,27 +174,10 @@ function speak(text, urgent, opts = {}) {
   voice.lastAt = now;
   if (urgent) speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
-  const en = opts.lang === 'en';
-  u.lang = en ? 'en-US' : 'zh-TW';
-  if (en ? voice.en : voice.zh) u.voice = en ? voice.en : voice.zh;
-  if (opts.volume != null) u.volume = opts.volume;
-  u.rate = en ? 1 : 1.08;
+  u.lang = 'zh-TW';
+  if (voice.zh) u.voice = voice.zh;
+  u.rate = 1.08;
   speechSynthesis.speak(u);
-}
-// 刷卡時的「嗶」一聲
-function beep() {
-  if (voice.muted || !voice.ctx) return;
-  const c = voice.ctx;
-  const o = c.createOscillator();
-  const g = c.createGain();
-  o.frequency.value = 1320;
-  const t0 = c.currentTime;
-  g.gain.setValueAtTime(0.0001, t0);
-  g.gain.exponentialRampToValueAtTime(0.09, t0 + 0.01);
-  g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.12);
-  o.connect(g).connect(c.destination);
-  o.start(t0);
-  o.stop(t0 + 0.13);
 }
 function setMuted(m) {
   voice.muted = m;
@@ -244,9 +225,7 @@ const live = new Map(); // runId → 這次播放產生的事件紀錄
 function newRun(id) {
   const vin = `TWPA2026B${String(20000 + ui.runId).padStart(8, '0')}`;
   ui.epoch = Date.now();
-  const me = getOn();
-  const operators = me ? { L: me, R: me === 'OP-002' ? 'OP-001' : 'OP-002' } : undefined;
-  return createRun(scenarioById(id), { encoder: ui.encoder, spec: currentSpec, vin, epoch: ui.epoch, ...(operators && { operators }) });
+  return createRun(scenarioById(id), { encoder: ui.encoder, spec: currentSpec, vin, epoch: ui.epoch });
 }
 
 function load(id, { autoplay = false } = {}) {
@@ -565,9 +544,8 @@ function renderParams() {
 }
 
 // ── 畫面切換 ─────────────────────────────────
-const VIEWS = ['station', 'product', 'arm', 'settings', 'badge', 'trace'];
-const GROUP_OF = { station: 'station', product: 'arm', arm: 'arm', settings: 'arm', badge: 'arm', trace: 'trace' };
-let badgeView = null;
+const VIEWS = ['station', 'product', 'arm', 'settings', 'trace'];
+const GROUP_OF = { station: 'station', product: 'arm', arm: 'arm', settings: 'arm', trace: 'trace' };
 let stationView = null;
 let productView = null;
 let viewNow = 'station';
@@ -594,10 +572,6 @@ function go(v, { push = true } = {}) {
   }
   if (v === 'trace') renderTrace();
   if (v === 'settings') renderSettings();
-  if (v === 'badge') {
-    badgeView ||= createBadgeView({ $, esc, speak, beep, unlockAudio, getSpec: () => currentSpec, getStats: crewStats });
-    badgeView.render();
-  }
   if (v !== 'arm' && v !== 'station') window.scrollTo(0, 0);
   if (toScreen) requestAnimationFrame(() => $('#pd-screen')?.scrollIntoView({ block: 'start' }));
 }
@@ -685,12 +659,6 @@ function allRecords() {
   historyData ||= generateHistory();
   const mine = [...live.values()].flat();
   return { records: historyData.concat(mine), liveVins: new Set(mine.map((r) => r.vin)) };
-}
-
-// 師傅的累計成績（示範資料＋本次播放）：問候語用
-function crewStats(op) {
-  const ok = allRecords().records.filter((r) => r.operator === op && r.type === 'TIGHTEN_OK');
-  return { bolts: ok.length, cars: new Set(ok.map((r) => r.vin)).size };
 }
 
 function boltRows(records) {

@@ -190,10 +190,10 @@ export function drawArmScreen(c, state, side) {
     c.textBaseline = 'middle';
     c.fillStyle = '#ffffff';
     c.font = font(40);
-    c.fillText('你好！辛苦了', cx, h * 0.72);
+    c.fillText(a.title ?? '你好！辛苦了', cx, h * 0.72, w - 32);
     c.fillStyle = '#9aa6b8';
     c.font = font(24, 500);
-    c.fillText('這台車開始鎖附', cx, h * 0.86);
+    c.fillText(a.sub ?? '這台車開始鎖附', cx, h * 0.86, w - 32);
     c.restore();
     return;
   }

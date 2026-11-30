@@ -6,26 +6,25 @@
   <title>改良版鎖附手臂</title>
   <meta name="description" content="引擎組裝站 IoT 防錯提案的互動 mock-up：廠房情境、改良版鎖附手臂、異常事件追溯。">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0e14'/%3E%3Cpath d='M6 7h20M11 7v5l7 3v6' stroke='%23f2c230' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3Crect x='15' y='21' width='6' height='6' rx='1.5' fill='%233ccf6b'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=20261201010213">
+  <link rel="stylesheet" href="css/style.css?v=20261201011145">
   <script type="importmap">
     { "imports": {
       "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
       "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
-      "./js/alert-fx.js": "./js/alert-fx.js?v=20261201010213",
-      "./js/arm-logic.js": "./js/arm-logic.js?v=20261201010213",
-      "./js/arm-model.js": "./js/arm-model.js?v=20261201010213",
-      "./js/arm-params.js": "./js/arm-params.js?v=20261201010213",
-      "./js/badge-view.js": "./js/badge-view.js?v=20261201010213",
-      "./js/crew.js": "./js/crew.js?v=20261201010213",
-      "./js/environment.js": "./js/environment.js?v=20261201010213",
-      "./js/group-select.js": "./js/group-select.js?v=20261201010213",
-      "./js/main.js": "./js/main.js?v=20261201010213",
-      "./js/operator.js": "./js/operator.js?v=20261201010213",
-      "./js/product-view.js": "./js/product-view.js?v=20261201010213",
-      "./js/scenarios.js": "./js/scenarios.js?v=20261201010213",
-      "./js/station-view.js": "./js/station-view.js?v=20261201010213",
-      "./js/twin/params.js": "./js/twin/params.js?v=20261201010213",
-      "./js/twin/scene.js": "./js/twin/scene.js?v=20261201010213"
+      "./js/alert-fx.js": "./js/alert-fx.js?v=20261201011145",
+      "./js/arm-logic.js": "./js/arm-logic.js?v=20261201011145",
+      "./js/arm-model.js": "./js/arm-model.js?v=20261201011145",
+      "./js/arm-params.js": "./js/arm-params.js?v=20261201011145",
+      "./js/crew.js": "./js/crew.js?v=20261201011145",
+      "./js/environment.js": "./js/environment.js?v=20261201011145",
+      "./js/group-select.js": "./js/group-select.js?v=20261201011145",
+      "./js/main.js": "./js/main.js?v=20261201011145",
+      "./js/operator.js": "./js/operator.js?v=20261201011145",
+      "./js/product-view.js": "./js/product-view.js?v=20261201011145",
+      "./js/scenarios.js": "./js/scenarios.js?v=20261201011145",
+      "./js/station-view.js": "./js/station-view.js?v=20261201011145",
+      "./js/twin/params.js": "./js/twin/params.js?v=20261201011145",
+      "./js/twin/scene.js": "./js/twin/scene.js?v=20261201011145"
     } }
   </script>
 </head>
@@ -47,7 +46,6 @@
             <button data-go="product" type="button">介紹</button>
             <button data-go="arm" type="button">情境演練</button>
             <button data-go="settings" type="button">鎖附參數設定</button>
-            <button data-go="badge" type="button">師傅登入</button>
           </div>
         </div>
         <div class="ng" data-group="trace"><button data-go="trace" type="button">異常事件追溯</button></div>
@@ -176,6 +174,15 @@
                   <label class="toggle"><input type="checkbox" id="pd-device-notes" checked><span></span>畫面說明</label>
                   <button id="pd-device-full" class="btn" type="button">全螢幕</button>
                 </div>
+                <div class="badge-row" role="group" aria-label="師傅刷卡問候">
+                  <span class="badge-lab">刷卡問候</span>
+                  <select id="badge-who" aria-label="師傅"></select>
+                  <div class="seg">
+                    <button type="button" data-moment="start">上工</button>
+                    <button type="button" data-moment="break">休息</button>
+                    <button type="button" data-moment="end">下班</button>
+                  </div>
+                </div>
                 <ol class="legend-list">
                   <li><b>1</b>步驟</li><li><b>2</b>工具狀態</li><li><b>3</b>倒數</li><li><b>4</b>每顆螺絲</li><li><b>5</b>錯誤與修正</li><li><b>6</b>麥克風：聆聽中／聽到的話</li>
                 </ol>
@@ -284,11 +291,6 @@
       </div>
     </section>
 
-    <!-- ── 手臂・師傅登入（導入建議）───────────────── -->
-    <section class="view doc" data-view="badge" aria-label="師傅登入" hidden>
-      <div class="page wide" id="badge-root"></div>
-    </section>
-
     <!-- ── 異常事件追溯 ───────────────────────── -->
     <section class="view doc" data-view="trace" aria-label="異常事件追溯" hidden>
       <div class="page">
@@ -331,6 +333,6 @@
     </section>
   </main>
 
-  <script type="module" src="js/main.js?v=20261201010213"></script>
+  <script type="module" src="js/main.js?v=20261201011145"></script>
 </body>
 </html>
