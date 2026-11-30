@@ -936,3 +936,4 @@ table.trace, table.compare { width: 100%; border-collapse: collapse; font-size: 
 .plc-head small .pnum { width: 20px; height: 20px; font-size: 10px; }
 .plc-head .chev { margin-left: auto; flex: none; width: 18px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s; }
 .plc-group.open .plc-head .chev { transform: rotate(180deg); }
+.device.notes.greeting .note { display: none; }

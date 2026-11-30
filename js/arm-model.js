@@ -166,6 +166,37 @@ export function drawArmScreen(c, state, side) {
   c.fillStyle = bad ? '#5c0d13' : warn ? '#4a3606' : '#070b11';
   c.fillRect(0, 0, w, h);
   const font = (px, wt = 700) => `${wt} ${px}px -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif`;
+  // 車輛進站打招呼：笑臉＋問候，搭配喇叭語音
+  if (a && a.type === 'GREET') {
+    const cx = w / 2;
+    const cy = h * 0.38;
+    c.fillStyle = '#3ccf6b';
+    c.beginPath();
+    c.arc(cx, cy, 72, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#0a0e14';
+    for (const dx of [-24, 24]) {
+      c.beginPath();
+      c.arc(cx + dx, cy - 16, 9, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.strokeStyle = '#0a0e14';
+    c.lineWidth = 9;
+    c.lineCap = 'round';
+    c.beginPath();
+    c.arc(cx, cy + 4, 36, Math.PI * 0.18, Math.PI * 0.82);
+    c.stroke();
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = '#ffffff';
+    c.font = font(40);
+    c.fillText('你好！辛苦了', cx, h * 0.72);
+    c.fillStyle = '#9aa6b8';
+    c.font = font(24, 500);
+    c.fillText('這台車開始鎖附', cx, h * 0.86);
+    c.restore();
+    return;
+  }
   // 步驟
   c.fillStyle = SCREEN_TONE[d.tone];
   c.fillRect(16, 16, 96, 96);

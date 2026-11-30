@@ -39,6 +39,8 @@ const BASE = {
 // 狀態示範：情境與時刻；舊款同一時刻的樣子；look 是新款手臂上的顏色與圖示
 // 錯誤狀態照最終版情境清單（同主管端模組）；承盤異常不在清單裡
 export const DEMOS = [
+  { key: 'greet', label: '打招呼', id: 'normal', t: 1.0, old: '沒有螢幕、沒有語音', look: ['#3ccf6b', 'check', '你好！辛苦了'],
+    use: { title: '打招呼', act: '車輛進站時笑臉＋語音問候' } },
   { key: 'ready', label: '可鎖附', id: 'normal', t: 2.0, old: '隨時可轉', look: ['#3ccf6b', 'check', '可鎖附'],
     use: { title: '該鎖哪一顆', act: '白框標出下一顆' } },
   { key: 'running', label: '鎖附中', id: 'normal', t: 3.5, old: '鎖附中，不回報扭力', oldRun: true, look: ['#4ea8ff', 'spin', '鎖附中'] },
@@ -69,7 +71,7 @@ const DEMO_MENU = [
   ['vision', '資料異常｜視覺與 IoT 不一致'],
 ];
 // 手臂螢幕作用清單裡的其他時刻，選單停在所屬情境
-const MENU_OF = { running: 'ready', wait: 'ready', done: 'ready', warn: 'timeout', sequence: 'early', faultC: 'fault', tray: 'ready' };
+const MENU_OF = { greet: 'ready', running: 'ready', wait: 'ready', done: 'ready', warn: 'timeout', sequence: 'early', faultC: 'fault', tray: 'ready' };
 const ICON = {
   check: '<path d="M4 12l5 5L20 6"/>',
   spin: '<path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5"/>',
@@ -309,6 +311,7 @@ export function createProductView(deps) {
     const d = DEMOS.find((x) => x.key === st.demo);
     if (!demoCache.has(d.key)) demoCache.set(d.key, demoAt(d, getSpec()));
     current = demoCache.get(d.key);
+    $('#pd-device').classList.toggle('greeting', d.key === 'greet'); // 打招呼畫面沒有步驟欄位，畫面說明編號先藏起來
     const { state, target } = current;
     arms.iot.setState(state);
     arms.old.setState({ tool: d.oldRun ? 'RUNNING' : 'ENABLED' });
