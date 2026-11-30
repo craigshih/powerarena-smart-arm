@@ -12,6 +12,8 @@ import { createOperator } from './operator.js';
 import { createAlertFx } from './alert-fx.js';
 import { createProductView } from './product-view.js';
 import { createStationView } from './station-view.js';
+import { createBadgeView } from './badge-view.js';
+import { who, getOn } from './crew.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -139,6 +141,7 @@ function pickVoice() {
   if (!('speechSynthesis' in window)) return;
   const vs = speechSynthesis.getVoices();
   voice.zh = vs.find((v) => /zh[-_]TW/i.test(v.lang)) || vs.find((v) => /zh[-_](HK|Hant)/i.test(v.lang)) || vs.find((v) => /^zh/i.test(v.lang)) || null;
+  voice.en = vs.find((v) => /^en[-_]US/i.test(v.lang)) || vs.find((v) => /^en/i.test(v.lang)) || null;
 }
 if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.addEventListener?.('voiceschanged', pickVoice); }
 function unlockAudio() {
@@ -165,7 +168,7 @@ function chime(level) {
     o.stop(t0 + 0.15);
   });
 }
-function speak(text, urgent) {
+function speak(text, urgent, opts = {}) {
   if (voice.muted || !text || !('speechSynthesis' in window)) return;
   const now = performance.now();
   if (text === voice.lastSay && now - voice.lastAt < 1500) return; // 兩側同時觸發的站級提示只播一次
@@ -173,10 +176,27 @@ function speak(text, urgent) {
   voice.lastAt = now;
   if (urgent) speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'zh-TW';
-  if (voice.zh) u.voice = voice.zh;
-  u.rate = 1.08;
+  const en = opts.lang === 'en';
+  u.lang = en ? 'en-US' : 'zh-TW';
+  if (en ? voice.en : voice.zh) u.voice = en ? voice.en : voice.zh;
+  if (opts.volume != null) u.volume = opts.volume;
+  u.rate = en ? 1 : 1.08;
   speechSynthesis.speak(u);
+}
+// 刷卡時的「嗶」一聲
+function beep() {
+  if (voice.muted || !voice.ctx) return;
+  const c = voice.ctx;
+  const o = c.createOscillator();
+  const g = c.createGain();
+  o.frequency.value = 1320;
+  const t0 = c.currentTime;
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(0.09, t0 + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.12);
+  o.connect(g).connect(c.destination);
+  o.start(t0);
+  o.stop(t0 + 0.13);
 }
 function setMuted(m) {
   voice.muted = m;
@@ -224,7 +244,9 @@ const live = new Map(); // runId → 這次播放產生的事件紀錄
 function newRun(id) {
   const vin = `TWPA2026B${String(20000 + ui.runId).padStart(8, '0')}`;
   ui.epoch = Date.now();
-  return createRun(scenarioById(id), { encoder: ui.encoder, spec: currentSpec, vin, epoch: ui.epoch });
+  const me = getOn();
+  const operators = me ? { L: me, R: me === 'OP-002' ? 'OP-001' : 'OP-002' } : undefined;
+  return createRun(scenarioById(id), { encoder: ui.encoder, spec: currentSpec, vin, epoch: ui.epoch, ...(operators && { operators }) });
 }
 
 function load(id, { autoplay = false } = {}) {
@@ -543,8 +565,9 @@ function renderParams() {
 }
 
 // ── 畫面切換 ─────────────────────────────────
-const VIEWS = ['station', 'product', 'arm', 'settings', 'trace'];
-const GROUP_OF = { station: 'station', product: 'arm', arm: 'arm', settings: 'arm', trace: 'trace' };
+const VIEWS = ['station', 'product', 'arm', 'settings', 'badge', 'trace'];
+const GROUP_OF = { station: 'station', product: 'arm', arm: 'arm', settings: 'arm', badge: 'arm', trace: 'trace' };
+let badgeView = null;
 let stationView = null;
 let productView = null;
 let viewNow = 'station';
@@ -571,6 +594,10 @@ function go(v, { push = true } = {}) {
   }
   if (v === 'trace') renderTrace();
   if (v === 'settings') renderSettings();
+  if (v === 'badge') {
+    badgeView ||= createBadgeView({ $, esc, speak, beep, unlockAudio, getSpec: () => currentSpec, getStats: crewStats });
+    badgeView.render();
+  }
   if (v !== 'arm' && v !== 'station') window.scrollTo(0, 0);
   if (toScreen) requestAnimationFrame(() => $('#pd-screen')?.scrollIntoView({ block: 'start' }));
 }
@@ -660,6 +687,12 @@ function allRecords() {
   return { records: historyData.concat(mine), liveVins: new Set(mine.map((r) => r.vin)) };
 }
 
+// 師傅的累計成績（示範資料＋本次播放）：問候語用
+function crewStats(op) {
+  const ok = allRecords().records.filter((r) => r.operator === op && r.type === 'TIGHTEN_OK');
+  return { bolts: ok.length, cars: new Set(ok.map((r) => r.vin)).size };
+}
+
 function boltRows(records) {
   const rows = new Map();
   const autoByVin = new Map();
@@ -742,7 +775,7 @@ function renderTrace() {
     head = ['時間', 'VIN', '工位', '側', '作業員', '螺絲位置', '扭力 N·m', '角度 °', '結果', '錯誤分類', '說明'];
     body = shown.map((r) => `<tr>
       <td data-label="時間">${fmtTs(r.ts)}</td><td data-label="VIN" class="full"><code>${r.vin}</code>${liveChip(r.vin)}</td>
-      <td data-label="工位">${r.station}</td><td data-label="側">${r.side}</td><td data-label="作業員">${r.operator}</td>
+      <td data-label="工位">${r.station}</td><td data-label="側">${r.side}</td><td data-label="作業員">${esc(who(r.operator))}</td>
       <td data-label="螺絲位置">${where(r)}</td><td data-label="扭力 N·m" class="n">${r.torqueNm}</td><td data-label="角度 °" class="n">${r.angleDeg}</td>
       <td data-label="結果"><span class="res res-${r.result}">${RESULT_LABEL[r.result]}</span></td>
       <td data-label="錯誤分類">${catHtml(r.cats)}</td><td data-label="說明" class="wrap full">${esc(r.notes.join('；')) || '—'}</td></tr>`).join('');
@@ -750,7 +783,7 @@ function renderTrace() {
     head = ['時間', 'VIN', '工位', '側', '作業員', '螺絲位置', '步驟', '事件', '扭力 N·m', '角度 °', '結果', '錯誤分類'];
     body = shown.map((r) => `<tr>
       <td data-label="時間">${fmtTs(r.ts)}</td><td data-label="VIN" class="full"><code>${r.vin}</code>${liveChip(r.vin)}</td>
-      <td data-label="工位">${r.station}</td><td data-label="側">${r.side}</td><td data-label="作業員">${r.operator}</td>
+      <td data-label="工位">${r.station}</td><td data-label="側">${r.side}</td><td data-label="作業員">${esc(who(r.operator))}</td>
       <td data-label="螺絲位置">${where(r)}</td><td data-label="步驟">${PHASE_STEP[r.phase] ?? '—'}</td>
       <td data-label="事件">${EVENT_TYPES[r.type].label}<br><code>${r.type}</code></td>
       <td data-label="扭力 N·m" class="n">${r.torqueNm ?? '—'}</td><td data-label="角度 °" class="n">${r.angleDeg ?? '—'}</td>
@@ -843,8 +876,8 @@ $('#f-pdf').addEventListener('click', async () => {
       : ['時間', 'VIN', '工位', '側', '作業員', '螺絲位置', '步驟', '事件', '扭力 N·m', '角度 °', '結果', '錯誤分類'];
     const body = used.map((r) => {
       const cells = bolt
-        ? [fmtTs(r.ts), r.vin + (liveVins.has(r.vin) ? '＊' : ''), r.station, r.side, r.operator, where(r), r.torqueNm, r.angleDeg, RESULT_LABEL[r.result], [...r.cats].map(cat).join('') || '—', esc(r.notes.join('；')) || '—']
-        : [fmtTs(r.ts), r.vin + (liveVins.has(r.vin) ? '＊' : ''), r.station, r.side, r.operator, where(r), PHASE_STEP[r.phase] ?? '—', EVENT_TYPES[r.type].label, r.torqueNm ?? '—', r.angleDeg ?? '—', RESULT_LABEL[r.result], r.errorCategory ? cat(r.errorCategory) : '—'];
+        ? [fmtTs(r.ts), r.vin + (liveVins.has(r.vin) ? '＊' : ''), r.station, r.side, who(r.operator), where(r), r.torqueNm, r.angleDeg, RESULT_LABEL[r.result], [...r.cats].map(cat).join('') || '—', esc(r.notes.join('；')) || '—']
+        : [fmtTs(r.ts), r.vin + (liveVins.has(r.vin) ? '＊' : ''), r.station, r.side, who(r.operator), where(r), PHASE_STEP[r.phase] ?? '—', EVENT_TYPES[r.type].label, r.torqueNm ?? '—', r.angleDeg ?? '—', RESULT_LABEL[r.result], r.errorCategory ? cat(r.errorCategory) : '—'];
       const bad = ['NG', 'FAULT', 'BLOCKED'].includes(r.result);
       return `<tr style="page-break-inside:avoid${bad ? ';background:#fff1f1' : ''}">${cells.map((c) => `<td style="padding:4px 6px;border-bottom:1px solid #ddd">${c}</td>`).join('')}</tr>`;
     }).join('');
