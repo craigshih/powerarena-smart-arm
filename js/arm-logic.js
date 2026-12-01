@@ -277,7 +277,7 @@ export function createArmLogic(options = {}) {
       s.deadline = Math.min(s.t + v('phaseLimit'), s.trayDueAt == null ? Infinity : s.trayDueAt - v('checkpointLead'));
       rec('CYCLE_START');
       // 打招呼：手臂螢幕顯示笑臉；語音只由左側喇叭播一次，兩側不重疊
-      alarm('GREET', 'info', '你好！辛苦了', s.side === 'L' ? '你好，辛苦了！這台車開始鎖附' : '', 1.4);
+      if (e.greet !== false) alarm('GREET', 'info', '你好！辛苦了', s.side === 'L' ? '你好，辛苦了！這台車開始鎖附' : '', 1.4);
     },
 
     'tool:position'(e) {

@@ -79,7 +79,7 @@ function base(ctx, variant) {
   const L = new Track('L', steps, ctx);
   const R = new Track('R', steps, ctx);
   const all = (t, step) => steps.push({ side: 'all', t, ...step });
-  all(0.5, { ev: { type: 'cycle:start', trayDueAt: TRAY_DUE } });
+  all(0.5, { ev: { type: 'cycle:start', trayDueAt: TRAY_DUE, greet: !!ctx.greet } });
 
   // 右側：步驟 1 鎖右下，之後等承盤
   if (ctx.customR) ctx.customR(R);
@@ -180,7 +180,7 @@ export const SCENARIOS = [
     title: '正常流程',
     short: '下方 → 承盤 → 上方',
     expect: '每顆 OK；鎖完自動鎖住，承盤降下自動開放。',
-    build: (ctx) => base(ctx, (L) => {
+    build: (ctx) => base({ ...ctx, greet: true }, (L) => { // 只有正常流程有進站問候
       normalA(L).note('左下完成，工具已鎖定，等承盤');
     }),
   },

@@ -172,19 +172,44 @@ function speak(text, urgent) {
   if (text === voice.lastSay && now - voice.lastAt < 1500) return; // 兩側同時觸發的站級提示只播一次
   voice.lastSay = text;
   voice.lastAt = now;
-  if (urgent) speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
+  // 一次只播一句、句與句之間留空檔；警示插隊：清掉排隊中的提示，打斷正在播的一般提示
+  if (urgent) {
+    sayQ.length = 0;
+    if (saying && !saying.urgent) { saying = null; speechSynthesis.cancel(); }
+  }
+  sayQ.push({ text, urgent, at: now });
+  pumpSay();
+}
+const SAY_GAP = 700; // 句與句之間的空檔（毫秒）
+const SAY_STALE = 5000; // 排太久的提示已過時，直接略過
+const sayQ = [];
+let saying = null;
+function pumpSay() {
+  if (saying || !sayQ.length || voice.muted) return;
+  const it = sayQ.shift();
+  if (performance.now() - it.at > SAY_STALE) { pumpSay(); return; }
+  saying = it;
+  const u = new SpeechSynthesisUtterance(it.text);
   u.lang = 'zh-TW';
   if (voice.zh) u.voice = voice.zh;
   u.rate = 1.08;
+  const done = () => { if (saying !== it) return; saying = null; setTimeout(pumpSay, SAY_GAP); };
+  u.onend = done;
+  u.onerror = done;
+  setTimeout(done, 2500 + it.text.length * 300); // 有些瀏覽器偶爾不回報念完，避免整條排隊卡住
   speechSynthesis.speak(u);
+}
+function stopSpeech() {
+  sayQ.length = 0;
+  saying = null;
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
 }
 function setMuted(m) {
   voice.muted = m;
   store.set('muted', m);
   $('#mute').setAttribute('aria-pressed', String(m));
   $('#mute span').textContent = m ? '靜音' : '語音';
-  if (m && 'speechSynthesis' in window) speechSynthesis.cancel();
+  if (m) stopSpeech();
 }
 $('#mute').addEventListener('click', () => { unlockAudio(); setMuted(!voice.muted); });
 setMuted(voice.muted);
@@ -229,6 +254,7 @@ function newRun(id) {
 }
 
 function load(id, { autoplay = false } = {}) {
+  stopSpeech(); // 換情境或重播時，上一段還沒念完的提示不再播
   ui.scenarioId = id;
   store.set('scenario', id);
   ui.runId++;
