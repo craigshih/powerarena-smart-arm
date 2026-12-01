@@ -109,26 +109,26 @@ const normalA = (L) => L.at(1.5).bolt('Z1L', 0).rest();
 const armLost = (T, zone) => {
   T.at(1.5).move(zone, 0).trigger();
   T.push({ ev: { type: 'tool:fault', code: 'COMM_LOST' } }, 0.5);
-  T.note('機器手臂與控制器通訊中斷（假設：接頭鬆脫），工具立刻停轉並鎖住，這一顆不計數', 0.7);
-  T.report('扭矩槍沒反應', 1.4);
-  T.wait(3).note('現場主管收到回報到場，重新插好接頭，控制器自我檢查通過');
-  T.push({ ev: { type: 'tool:recover' } }, 0.3);
-  T.wait(1).note('作業員重鎖這一顆').trigger().torque(zone);
+  T.note('機器手臂與控制器通訊中斷（假設：接頭鬆脫），工具立刻停轉，這一顆不計數', 0.7);
+  T.wait(1.9).note('系統自動切換手動模式，作業員照常作業，產線不停；同時通知現場主管');
+  T.wait(1.2).note('作業員以手動模式重鎖這一顆，扭力紀錄照常寫入').trigger().torque(zone);
   T.wait(1.4).rest();
+  T.wait(1.5).note('現場主管到場重新插好接頭，恢復連線後自動切回自動模式');
+  T.push({ ev: { type: 'tool:recover' } }, 0.3);
   return T;
 };
 const TOOL_FAULT = {
   id: 'tool',
   title: '系統異常 A：機器手臂 L 失聯',
   short: '鎖附中左側手臂與控制器失聯',
-  expect: '立刻停轉鎖住，恢復連線後重鎖這一顆。',
+  expect: '立刻停轉，自動切換手動模式，產線不停；恢復連線後切回自動。',
   build: (ctx) => base(ctx, (L) => armLost(L, 'Z1L')),
 };
 const TOOL_FAULT_R = {
   id: 'toolC',
   title: '系統異常 C：機器手臂 R 失聯',
   short: '鎖附中右側手臂與控制器失聯',
-  expect: '立刻停轉鎖住，恢復連線後重鎖這一顆。',
+  expect: '立刻停轉，自動切換手動模式，產線不停；恢復連線後切回自動。',
   build: (ctx) => {
     ctx.customR = (R) => armLost(R, 'Z1R');
     return base(ctx, (L) => normalA(L).note('左下完成，工具已鎖定，等承盤'));

@@ -38,6 +38,7 @@ export const FX = {
   TIMEOUT: { mood: 'timeout', color: 0xff7a1a, icon: 'clock', title: '超過鎖附時間' },
   AUTOMATION_FAULT: { mood: 'automation', color: 0xb07cff, icon: 'gear', title: '承盤異常' },
   TOOL_FAULT: { mood: 'tool', color: 0xff8a3d, icon: 'bolt', title: '機器手臂失聯' },
+  MANUAL: { mood: 'warn', color: 0xf0b545, icon: 'bolt', title: '手動模式' },
   VISION_MISMATCH: { mood: 'vision', color: 0x2dc7ff, icon: 'eye', title: '視覺與 IoT 不一致' },
 };
 const MOOD_RANK = { '': 0, ok: 1, warn: 2, timeout: 3, sequence: 4, operation: 4, tool: 5, automation: 5, vision: 5 };
@@ -276,6 +277,16 @@ export function createAlertFx(scene) {
           S.halo.scale.setScalar(1 + 0.2 * Math.sin(time * 9));
           S.halo.material.opacity = Math.sin(time * 9) > 0 ? 0.32 : 0.12;
           label(p, `機器手臂 ${side} 失聯・已鎖住`, '通知現場主管', 0.35);
+          break;
+        }
+        case 'MANUAL': {
+          const p = arms[side].getToolTip(new THREE.Vector3()).add(_v.set(0, 0.18, 0));
+          S.halo.visible = true;
+          S.halo.position.copy(p);
+          S.halo.material.color.setHex(fx.color);
+          S.halo.scale.setScalar(1);
+          S.halo.material.opacity = 0.22;
+          label(p, `機器手臂 ${side}・已自動切換手動模式`, '產線照常，全程留紀錄', 0.35);
           break;
         }
         case 'VISION_MISMATCH': {

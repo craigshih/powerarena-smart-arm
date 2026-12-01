@@ -9,6 +9,7 @@
 //   tool:fault    { code }  /  tool:recover      機器手臂失聯等工具異常與恢復
 //   vision:check  { zoneId, boltIndex }          攝影機（主管端視覺模組）判定這一顆已鎖
 //   voice:ack / voice:report { text }           手臂麥克風：作業員回覆「收到」／口頭回報異常
+//   （機器手臂失聯 1.5 秒後，timer 自動切到手動模式，產線照常；恢復連線後切回自動）
 //   bypass:on / bypass:off                       現場主管鑰匙開關（降級模式）
 //   timer                                        定時檢查（超時、承盤逾時）
 //
@@ -43,6 +44,7 @@ export const EVENT_TYPES = {
   TRAY_LOWERED: { label: '承盤下降完成', result: 'INFO', category: '' },
   AUTOMATION_FAULT: { label: '承盤異常', result: 'FAULT', category: '' },
   TOOL_FAULT: { label: '機器手臂失聯', result: 'FAULT', category: 'LINK' },
+  MANUAL_ON: { label: '自動切換手動模式', result: 'WARN', category: '' },
   TOOL_RECOVERED: { label: '機器手臂恢復連線', result: 'INFO', category: '' },
   VISION_MISMATCH: { label: '視覺與 IoT 不一致', result: 'FAULT', category: 'DATA' },
   VOICE_ACK: { label: '作業員回覆收到', result: 'INFO', category: '' },
@@ -78,6 +80,7 @@ export const TOOL_TEXT = {
   },
 };
 
+const MANUAL_AFTER = 1.5; // 失聯幾秒後自動切手動模式（示意值）
 const PRIORITY = { info: 0, warn: 1, alarm: 2, fault: 3 };
 
 export function createArmLogic(options = {}) {
@@ -117,6 +120,8 @@ export function createArmLogic(options = {}) {
       tool: 'LOCKED',
       lockReason: 'NO_VEHICLE',
       fault: null,
+      faultAt: null,
+      manual: false, // 失聯後自動切換的手動模式
       automationFault: null,
       toolZone: null,
       bolts: Object.fromEntries(order.map((id) => [id, Array(zoneById(id).bolts).fill('PENDING')])),
@@ -241,7 +246,7 @@ export function createArmLogic(options = {}) {
     const prev = { tool: s.tool, reason: s.lockReason };
     let tool = 'ENABLED';
     let reason = '';
-    if (s.fault) [tool, reason] = ['FAULT', 'FAULT'];
+    if (s.fault && !s.manual) [tool, reason] = ['FAULT', 'FAULT'];
     else if (s.attempt) tool = 'RUNNING';
     else if (s.phase === 'IDLE') [tool, reason] = ['LOCKED', 'NO_VEHICLE'];
     else if (s.phase === 'DONE') [tool, reason] = ['LOCKED', 'DONE'];
@@ -280,7 +285,7 @@ export function createArmLogic(options = {}) {
     },
 
     'tool:trigger'(e) {
-      if (s.fault || s.attempt || s.phase === 'IDLE' || s.phase === 'DONE') return;
+      if ((s.fault && !s.manual) || s.attempt || s.phase === 'IDLE' || s.phase === 'DONE') return;
       const zoneId = e.zoneId ?? (s.encoder ? s.toolZone : null);
       const zone = zoneId ? zoneById(zoneId) : null;
       if (zone && zone.side !== s.side) return;
@@ -364,6 +369,7 @@ export function createArmLogic(options = {}) {
       const aborted = s.attempt;
       s.attempt = null;
       s.fault = e.code || 'COMM_LOST';
+      s.faultAt = s.t;
       rec('TOOL_FAULT', { zoneId: aborted?.zoneId ?? '', boltIndex: aborted?.boltIndex ?? null });
       // 失聯依側別分代號：左側 A、右側 C；其他工具問題照舊叫工具異常
       const comm = s.fault === 'COMM_LOST';
@@ -399,10 +405,12 @@ export function createArmLogic(options = {}) {
 
     'tool:recover'() {
       if (!s.fault) return;
+      const wasManual = s.manual;
       s.fault = null;
-      clearAlarm('TOOL_FAULT');
+      s.manual = false;
+      clearAlarm('TOOL_FAULT', 'MANUAL');
       rec('TOOL_RECOVERED');
-      alarm('TOOL_RECOVERED', 'info', '工具恢復，從未完成的那一顆繼續', '工具恢復', 3);
+      alarm('TOOL_RECOVERED', 'info', wasManual ? '恢復連線，切回自動模式' : '工具恢復，從未完成的那一顆繼續', wasManual ? '恢復連線，切回自動模式' : '工具恢復', 3);
     },
 
     'bypass:on'() {
@@ -421,6 +429,12 @@ export function createArmLogic(options = {}) {
     },
 
     timer() {
+      if (s.fault === 'COMM_LOST' && !s.manual && s.t - s.faultAt >= MANUAL_AFTER) {
+        s.manual = true;
+        clearAlarm('TOOL_FAULT');
+        rec('MANUAL_ON');
+        alarm('MANUAL', 'warn', '已自動切換手動模式', '已切換手動模式，請照常鎖附');
+      }
       const ph = s.phase === 'A' || s.phase === 'C' ? s.phase : null;
       if (ph && s.deadline != null && Number.isFinite(s.deadline)) {
         const left = s.deadline - s.t;
