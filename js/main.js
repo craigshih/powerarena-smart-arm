@@ -64,6 +64,9 @@ controls.maxDistance = 16;
 const env = buildEnvironment(scene);
 const arms = { L: createSmartArm({ side: 'L', labels: true }), R: createSmartArm({ side: 'R', labels: false }) };
 scene.add(arms.L, arms.R);
+// 導入前：同一段情境改用現有手臂演，沒有聯鎖、燈號、語音與紀錄（情境演練的「導入前／導入後」切換）
+const oldArms = { L: createSmartArm({ side: 'L', legacy: true }), R: createSmartArm({ side: 'R', legacy: true }) };
+scene.add(oldArms.L, oldArms.R);
 // 會動的作業員：依工具位置伸手、彎腰；等待時轉身做別的事；聽到提示會轉頭
 const ops = { L: createOperator({ side: 'L' }), R: createOperator({ side: 'R' }) };
 scene.add(ops.L, ops.R);
@@ -77,7 +80,7 @@ for (const side of ['L', 'R']) {
   ] };
   ops[side].traverse((o) => { if (o.isMesh) { o.userData.info = info; opMeshes.push(o); } });
 }
-const pickables = [...env.pickables, ...arms.L.pickables, ...arms.R.pickables, ...opMeshes];
+const pickables = [...env.pickables, ...arms.L.pickables, ...arms.R.pickables, ...oldArms.L.pickables, ...oldArms.R.pickables, ...opMeshes];
 const fx = createAlertFx(scene); // 每種情境自己的顏色、圖示與標記
 
 // ── 視角 ─────────────────────────────────────
@@ -244,6 +247,7 @@ const ui = {
   notes: { L: null, R: null, all: null },
   voiceLine: { L: null, R: null },
   dirty: true,
+  before: false, // 導入前：現有手臂，系統不介入
 };
 const live = new Map(); // runId → 這次播放產生的事件紀錄
 
@@ -264,13 +268,11 @@ function load(id, { autoplay = false } = {}) {
   resetPanels();
   for (const side of ['L', 'R']) {
     arms[side].setToolRest({ instant: true });
+    oldArms[side].setToolRest({ instant: true });
     arms[side].setState(ui.run.states[side]);
   }
   consume(ui.run.advance(0), { silent: true });
-  const sc = scenarioById(id);
-  $('#hud-expect').textContent = sc.needsEncoder && !ui.encoder
-    ? '編碼器已關閉：控制器不知道工具在哪個區域，這個錯誤抓不到。'
-    : sc.expect;
+  renderExpect();
   renderScenarioList();
   renderMarks();
   ui.playing = false;
@@ -315,8 +317,10 @@ function seek(t) {
 
 function snapArm(side) {
   const target = ui.run.targets[side];
-  if (target) arms[side].setToolTarget(toolPoint(target), { instant: true });
-  else arms[side].setToolRest({ instant: true });
+  for (const a of [arms[side], oldArms[side]]) {
+    if (target) a.setToolTarget(toolPoint(target), { instant: true });
+    else a.setToolRest({ instant: true });
+  }
 }
 const toolPoint = (t) => new THREE.Vector3(...boltPosition(t.zoneId, t.boltIndex)).add(new THREE.Vector3(0, 0.03, 0));
 
@@ -325,6 +329,7 @@ const FOLLOW = { EARLY_ATTEMPT: 'side', SEQUENCE_ERROR: 'side', TIGHTEN_NG: 'sid
 
 function consume(out, { silent = false } = {}) {
   const t = ui.run.t;
+  if (ui.before) { consumeBefore(out, silent); return; }
   if (out.records.length) live.get(ui.runId)?.push(...out.records);
   fx.onRecords(out.records, { pops: !silent });
   for (const r of out.records) {
@@ -369,6 +374,70 @@ function consume(out, { silent = false } = {}) {
   if (out.records.length || out.alerts.length || out.notes.length || out.voices.length) ui.dirty = true;
 }
 
+// 導入前：只照情境腳本移動工具與承盤；沒有紀錄、燈號、語音、麥克風，也沒有人收到通知。鏡頭仍跟到出錯的那一側，方便和導入後對照
+function consumeBefore(out, silent) {
+  for (const a of out.alerts) {
+    if (!silent && FOLLOW[a.type] && $('#opt-follow').checked && viewNow === 'arm') {
+      presetKey = FOLLOW[a.type] === 'side' ? 'tool' + a.side : FOLLOW[a.type];
+      goPreset(presetKey);
+    }
+  }
+  for (const m of out.moves) {
+    for (const a of [arms[m.side], oldArms[m.side]]) {
+      if (m.target) a.setToolTarget(toolPoint(m.target));
+      else a.setToolRest();
+    }
+  }
+  for (const side of ['L', 'R']) arms[side].setState(ui.run.states[side]);
+}
+// 現有手臂沒有聯鎖：作業員扣扳機時工具就會轉，包括系統會攔下的那一刻
+function oldToolRunning(side) {
+  const s = ui.run.states[side];
+  if (s.tool === 'RUNNING') return true;
+  const a = s.alarm;
+  return !!ui.run.targets[side] && !!a && ['EARLY_ATTEMPT', 'SEQUENCE_ERROR'].includes(a.type) && ui.run.t - a.at < 3;
+}
+const BEFORE_TEXT = {
+  normal: '導入前：靠作業員自己記得等承盤，工具隨時能轉，沒有提示也沒有紀錄。',
+  early: '導入前：承盤還沒降，工具照轉，上方螺絲照樣鎖上；沒有提示，也沒有人知道。',
+  timeout: '導入前：沒有倒數，超時沒人知道，也沒有紀錄。',
+  ng: '導入前：不量扭力與角度，鎖沒鎖好不知道，問題流到下一站。',
+  tool: '導入前：工具停了只能喊人或離開工位，停了多久、為什麼停都沒有紀錄。',
+  vision: '導入前：沒有攝影機比對，漏鎖或漏記沒人發現。',
+};
+function renderExpect() {
+  const sc = scenarioById(ui.scenarioId);
+  $('#hud-expect').textContent = ui.before ? BEFORE_TEXT[ui.scenarioId] ?? '導入前：沒有聯鎖、提示與紀錄。'
+    : sc.needsEncoder && !ui.encoder ? '編碼器已關閉：控制器不知道工具在哪個區域，這個錯誤抓不到。'
+    : sc.expect;
+}
+// CSS2DRenderer 不會沿用父層的 visible，手臂上的文字標籤要一起切換
+function showArm(arm, on) {
+  arm.visible = on;
+  arm.traverse((o) => { if (o.isCSS2DObject) o.visible = on; });
+}
+function setEra(before) {
+  if (before === ui.before) return;
+  ui.before = before;
+  $$('[data-era]').forEach((b) => {
+    const on = (b.dataset.era === 'before') === before;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+  for (const side of ['L', 'R']) { showArm(arms[side], !before); showArm(oldArms[side], before); }
+  if (!before) arms.L.setLabelsVisible($('#opt-labels').checked);
+  env.setLayer('zones', !before && $('#opt-zones').checked);
+  fx.setVisible(!before); // 光束、異常標籤、承盤外框都是新系統的提示
+  $('#side-cards').hidden = before;
+  for (const side of ['L', 'R']) ops[side].say(''); // 收起上一個模式留下的對話泡泡
+  stopSpeech();
+  seek(ui.run.t); // 停在同一個時刻，方便前後對照
+  renderExpect();
+  renderMarks();
+}
+$$('[data-era]').forEach((b) => b.addEventListener('click', () => setEra(b.dataset.era === 'before')));
+for (const side of ['L', 'R']) showArm(oldArms[side], false);
+
 function tick(dt) {
   if (!ui.playing) return;
   const out = ui.run.advance(ui.run.t + dt * ui.speed);
@@ -410,13 +479,14 @@ $('#opt-encoder').addEventListener('change', (e) => {
   load(ui.scenarioId, { autoplay: ui.playing });
 });
 $('#opt-labels').addEventListener('change', (e) => arms.L.setLabelsVisible(e.target.checked));
-$('#opt-zones').addEventListener('change', (e) => env.setLayer('zones', e.target.checked));
+$('#opt-zones').addEventListener('change', (e) => env.setLayer('zones', e.target.checked && !ui.before));
 
 function renderMarks() {
   const d = ui.run.duration;
   slider.max = d;
   const color = { warn: '#f0b545', alarm: '#e0303a', fault: '#ff5c8a' };
   const seen = new Set();
+  if (ui.before) { $('#t-marks').innerHTML = ''; return; } // 導入前沒有事件
   $('#t-marks').innerHTML = ui.marks.filter((m) => {
     const k = `${m.type}@${Math.round(m.t)}`;
     if (seen.has(k)) return false;
@@ -499,6 +569,7 @@ function sysRecord(r) {
 }
 const TRAY_TEXT = { UP: '撐起', LOWERING: '下降中', DOWN: '已到位', STUCK: '卡住' };
 function sysHtml() {
+  if (ui.before) return '<section class="sys-card"><h3>導入前</h3><p class="muted small">工具、承盤與作業員之間沒有連線：沒有喇叭、麥克風、承盤感測器與攝影機比對，系統收不到任何訊號。</p></section>';
   const t = ui.run.t;
   const S = ui.run.states;
   const ago = (x) => (x == null ? '—' : t - x < 1.5 ? '剛剛' : `${Math.round(t - x)} 秒前`);
@@ -540,6 +611,7 @@ function paint(el, html) {
   el.innerHTML = html;
 }
 function logHtml() {
+  if (ui.before) return '<li class="lv-info"><span>導入前：手臂沒有螢幕、燈號與語音，也沒有任何紀錄</span></li>';
   if (!ui.log.length) return '<li class="lv-info"><span>按下播放開始</span></li>';
   return ui.log.slice(0, 8).map((l) => `<li class="lv-${l.lv}"><time>${fmtT(l.sim)}</time><span>${l.text}</span></li>`).join('');
 }
@@ -932,23 +1004,33 @@ function step(dt) {
     }
     controls.update();
     for (const side of ['L', 'R']) {
-      arms[side].update(dt, time);
+      const arm = ui.before ? oldArms[side] : arms[side];
+      if (ui.before) {
+        const run = oldToolRunning(side);
+        if (run !== oldArms[side].wasRunning) { oldArms[side].wasRunning = run; oldArms[side].setState({ tool: run ? 'RUNNING' : 'ENABLED' }); }
+      }
+      arm.update(dt, time);
       const target = ui.run.targets[side];
       const a = ui.run.states[side].alarm;
       ops[side].update(dt, time, {
         mode: target ? 'work' : 'wait',
-        grip: target ? arms[side].getGrip() : null,
-        top: target ? arms[side].getToolTop() : null,
-        react: a && a.level !== 'info' && ui.run.t - a.at < 2.5 ? arms[side].getControllerPos() : null,
+        grip: target ? arm.getGrip() : null,
+        top: target ? arm.getToolTop() : null,
+        react: !ui.before && a && a.level !== 'info' && ui.run.t - a.at < 2.5 ? arm.getControllerPos() : null,
       });
     }
     // 承盤與螺絲狀態
     env.tray.position.y = -P.trayDrop.v * ui.run.trayPos;
-    fx.update(dt, time, { states: ui.run.states, arms, tray: env.tray });
-    if (viewport.dataset.fx !== fx.mood) viewport.dataset.fx = fx.mood;
-    env.paintBolts(ui.run.states, time);
-    env.setTraySensor(ui.run.trayStopped ? 'stuck' : 'ok', time);
-    env.setAndon(Math.max(...['L', 'R'].map((k) => LEVEL_RANK[ui.run.states[k].alarm?.level] ?? -1)), time);
+    if (ui.before) {
+      if (viewport.dataset.fx !== '') viewport.dataset.fx = '';
+      env.setAndon(-1, time); // 現有工站沒有異常燈號
+    } else {
+      fx.update(dt, time, { states: ui.run.states, arms, tray: env.tray });
+      if (viewport.dataset.fx !== fx.mood) viewport.dataset.fx = fx.mood;
+      env.paintBolts(ui.run.states, time);
+      env.setTraySensor(ui.run.trayStopped ? 'stuck' : 'ok', time);
+      env.setAndon(Math.max(...['L', 'R'].map((k) => LEVEL_RANK[ui.run.states[k].alarm?.level] ?? -1)), time);
+    }
     renderer.render(scene, view);
     labelRenderer.render(scene, view);
   }
@@ -974,7 +1056,7 @@ function frame() {
 }
 // 測試用：網址加 ?debug 時可用 __step(dt, n) 手動推進畫面（背景分頁不跑動畫時）
 if (new URLSearchParams(location.search).has('debug')) window.__step = (dt = 1 / 30, n = 1) => { for (let i = 0; i < n; i++) step(dt); };
-if (new URLSearchParams(location.search).has('debug')) window.__views = { get product() { return productView; }, get station() { return stationView; }, main: { scene, arms, ops, env }, resize };
+if (new URLSearchParams(location.search).has('debug')) window.__views = { get product() { return productView; }, get station() { return stationView; }, main: { scene, arms, oldArms, ops, env, ui }, resize };
 
 // ── 啟動 ─────────────────────────────────────
 buildSideCards();
